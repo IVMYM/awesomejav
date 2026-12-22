@@ -1,0 +1,5 @@
+covers/**
+thumbs/**
+samples/**
+data.json
+vercel.json

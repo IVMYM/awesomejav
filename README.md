@@ -37,7 +37,7 @@
 | 后端 | Vercel Serverless Functions（`api/`）：`register`、`login`、`logout`、`me`、`upload`、`feed-prefs` |
 | 存储 | Vercel Blob：用户记录 `users/{name}/…json`（保留最近 5 个版本）、会话 `sessions/{token}.json`、用户上传的截图；封面 / 缩略图 / 剧照（`covers/`、`thumbs/`、`samples/`）也在 Blob 上，前端通过 `public/asset-base.json` 的 `base` URL 加载 |
 | 同步 | 收藏、关注、不感兴趣、已浏览先本地即时生效，再通过串行队列在后台写入云端，失败自动重试并提示 |
-| 部署 | Vercel，自定义域名 `jav.xxznote.eu.org` |
+| 部署 | Vercel 或 **Cloudflare Workers**（`deploy_cloudflare.py`）；静态图与 `data.json` 在 R2；自定义域名 `jav.xxznote.eu.org` |
 
 ## 目录结构
 
@@ -56,7 +56,10 @@ vercel.json       Vercel 配置
 
 | 变量 | 用途 |
 |------|------|
-| `BLOB_READ_WRITE_TOKEN` | Vercel Blob 读写 |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob 读写（未配置 R2 时回退） |
+| `R2_ACCOUNT_ID` / `R2_BUCKET` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | API 与会话/用户 JSON；`r2_sync.py` 上传静态资源 |
+| `R2_PUBLIC_BASE` | R2 公共 URL（封面/`data.json`）；写入 `asset-base.json` |
+| `CLOUDFLARE_API_TOKEN` | `wrangler deploy`（Cloudflare 重新上线） |
 | `FEED_KEY` | 保护 `/api/feed-prefs` 推荐偏好接口 |
 
 ## 说明
@@ -67,4 +70,6 @@ vercel.json       Vercel 配置
 
 - 抓取脚本仍会把封面 / 剧照写入本机 `public/covers/`、`public/thumbs/`、`public/samples/`（便于上传到 Blob）。
 - **Vercel 部署包不再包含这些目录**（见 `deploy.py` 的 `DEPLOY_SKIP_PREFIXES`）；线上由 Blob 提供，路径与本地一致，例如 `covers/ABC-123.jpg` → `{base}/covers/ABC-123.jpg`。
-- 更换 Blob 商店时：把 `public/asset-base.json` 的 `base` 设为 `https://{storeId}.public.blob.vercel-storage.com`（`storeId` 为 token 中 `store_` 后的 ID、全小写，与 `api/_lib.js` 的 `publicUrl()` 一致），然后重新部署前端即可。
+- 封面与目录 JSON 在 R2：`python3 r2_sync.py --write-asset-base` 后 `public/asset-base.json` 指向 `R2_PUBLIC_BASE`。
+- **Cloudflare 重新上线**：`python3 deploy_cloudflare.py`（先 `r2_sync`，再 `wrangler deploy`）；Worker 内复用现有 `api/*.js`，`/data.json` 等从 R2 代理。
+- Vercel 部署仍可用 `deploy.py --no-scrape`；当设置 `R2_PUBLIC_BASE` 时自动把 `/data.json` rewrite 到 R2。
