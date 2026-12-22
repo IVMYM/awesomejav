@@ -24,8 +24,8 @@ Steps:
 import os,sys,json,hashlib,base64,subprocess,urllib.request
 ROOT=os.path.dirname(os.path.abspath(__file__)); OUT="/workspace/jav-b64"
 VJSON={"cleanUrls":True,"headers":[{"source":"/(.*)","headers":[{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},{"source":"/covers/(.*)","headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}]},{"source":"/thumbs/(.*)","headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}]},{"source":"/samples/(.*)","headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}]},{"source":"/data.json","headers":[{"key":"Cache-Control","value":"public, max-age=300"}]},{"source":"/fav.json","headers":[{"key":"Cache-Control","value":"public, max-age=300"}]},{"source":"/samples.json","headers":[{"key":"Cache-Control","value":"public, max-age=300"}]}]}
-# Static images are served from Cloudflare R2 via public/asset-base.json; do not ship local JPEG trees.
-DEPLOY_SKIP_PREFIXES=("covers/","thumbs/","samples/")
+# Static images + large data.json are served from Cloudflare R2; do not ship in Vercel bundle.
+DEPLOY_SKIP_PREFIXES=("covers/","thumbs/","samples/","data.json")
 def bundle():
     os.makedirs(OUT,exist_ok=True); pub=os.path.join(ROOT,"public"); api=os.path.join(ROOT,"api")
     files=[]
@@ -41,8 +41,11 @@ def bundle():
                 if not f.endswith('.js'): continue
                 rel=os.path.join('api', os.path.relpath(os.path.join(d,f), api)).replace('\\','/')
                 files.append((rel, open(os.path.join(d,f),'rb').read()))
-    # vercel.json: static headers + serverless
+    # vercel.json: static headers + serverless; proxy huge data.json to R2 public bucket
     vj=dict(VJSON)
+    r2_pub=os.environ.get("R2_PUBLIC_BASE","").strip().rstrip("/")
+    if r2_pub:
+        vj["rewrites"]=[{"source":"/data.json","destination":f"{r2_pub}/data.json"}]
     vj["functions"]={ "api/**/*.js": { "memory": 256, "maxDuration": 60 } }
     files.append(("vercel.json",json.dumps(vj,separators=(",",":")).encode()))
     open(os.path.join(pub,"vercel.json"),"wb").write(files[-1][1])
